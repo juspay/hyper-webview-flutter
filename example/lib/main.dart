@@ -4,8 +4,20 @@ import 'package:hyper_webview_flutter/hyper_webview_flutter.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import 'pp_inappwebview.dart';
+
+const bool useInAppWebView = bool.fromEnvironment('USE_INAPPWEBVIEW');
+
 void main() {
   String url = "https://picasso.juspay.in/devtools/web/index.html";
+  if (useInAppWebView) {
+    runApp(MaterialApp(
+      home: Scaffold(
+        body: SafeArea(child: InAppWebviewPaymentPage(url: url)),
+      ),
+    ));
+    return;
+  }
   runApp(WebviewPaymentPage(
     url: url,
   ));

@@ -45,6 +45,34 @@ class _WebviewPaymentPageState extends State<WebviewPaymentPage> {
 ### Step 4:
 Utilize this controller to render the PaymentPage within the WebView.
 
+## Using flutter_inappwebview
+
+If you use [flutter_inappwebview](https://pub.dev/packages/flutter_inappwebview) (v6+), follow Step 1 and Step 2, then instead of Step 3 add the bridge script to your InAppWebView and connect its controller to the HyperWebviewFlutter object.
+
+```dart
+InAppWebView(
+  initialUrlRequest: URLRequest(url: WebUri(url)),
+  initialUserScripts: UnmodifiableListView([
+    UserScript(
+      source: HyperWebviewFlutter.inAppWebViewBridgeScript,
+      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+      forMainFrameOnly: false,
+    ),
+  ]),
+  onWebViewCreated: (controller) {
+    hyperWebviewFlutterPlugin.attachGeneric(
+      evaluateJavascript: (js) => controller.evaluateJavascript(source: js),
+    );
+    controller.addJavaScriptHandler(
+      handlerName: HyperWebviewFlutter.bridgeName,
+      callback: (args) {
+        hyperWebviewFlutterPlugin.handleBridgeMessage(args.first);
+      },
+    );
+  },
+)
+```
+
 ## License
 
 hyper_webview_flutter is distributed under [AGPL-3.0-only](https://pub.dev/packages/hypersdkflutter/license) license.

@@ -17,6 +17,8 @@ dependencies:
   cupertino_icons: ^1.0.2
 
   webview_flutter: ^4.9.0
+
+  flutter_inappwebview: ^6.1.5
 dev_dependencies:
   integration_test:
     sdk: flutter

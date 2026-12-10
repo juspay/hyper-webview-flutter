@@ -11,7 +11,7 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 class HyperWebviewFlutter {
-  late WebViewController _controller;
+  late Future<void> Function(String) _runJavaScript;
   // Bridge Name for Android
   static const HYPER_SDK_BRIDGE = 'HyperWebViewBridge';
   // Bridge Name for IOS platform
@@ -101,7 +101,7 @@ class HyperWebviewFlutter {
         });
       }catch(e){ }
     """;
-    _controller.runJavaScript(cmd);
+    _runJavaScript(cmd);
   }
 
   /// To send didBecomeActive event to iFrames when user comes back to app after completing txn via UPI App.
@@ -122,29 +122,76 @@ class HyperWebviewFlutter {
         });
       }catch(e){ }
     """;
-    _controller.runJavaScript(cmd);
+    _runJavaScript(cmd);
+  }
+
+  /// Name of this platform's JavaScript bridge. With flutter_inappwebview,
+  /// register your JavaScript handler under this name.
+  static String get bridgeName =>
+      Platform.isAndroid ? HYPER_SDK_BRIDGE : HYPER_SDK_BRIDGE_IOS;
+
+  /// Defines only the current platform's bridge: the payment page uses the iOS
+  /// argument format whenever HyperWebViewBridgeIOS exists, even on Android.
+  static String get inAppWebViewBridgeScript {
+    final name = bridgeName;
+    return """
+      (function () {
+        if (window['$name']) return;
+        var queue = [];
+        function bridge() {
+          var b = window.flutter_inappwebview;
+          return b && typeof b.callHandler === 'function' ? b : null;
+        }
+        function flush() {
+          var b = bridge();
+          if (!b) return;
+          while (queue.length) b.callHandler('$name', queue.shift());
+        }
+        window.addEventListener('flutterInAppWebViewPlatformReady', flush);
+        window['$name'] = {
+          postMessage: function (message) {
+            var b = bridge();
+            if (b) {
+              flush();
+              b.callHandler('$name', message);
+            } else {
+              queue.push(message);
+            }
+          }
+        };
+      })();
+    """;
   }
 
   /// Adds javascript channel to communicate Attaches the Bridge Interfaces.
   /// {@category Required}
   void attach(WebViewController c) {
-    _controller = c;
-    _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
-    _controller.addJavaScriptChannel(
-        Platform.isAndroid ? HYPER_SDK_BRIDGE : HYPER_SDK_BRIDGE_IOS,
-        onMessageReceived: (message) {
-      var data = jsonDecode(message.message);
-      var fnName = data['fnName'] as String;
-      onErrorCallback() => _returnResultInWebview(-1, -1, null, false);
-      if (allowedMethods.contains(fnName)) {
-        var args = data['args'].cast<dynamic>();
-        nativeChannel.invokeMethod(fnName, args).catchError((e) {
-          log("HyperWebviewFlutter: attach() Error: $e");
-          onErrorCallback();
-        });
-      } else {
+    c.setJavaScriptMode(JavaScriptMode.unrestricted);
+    _runJavaScript = c.runJavaScript;
+    c.addJavaScriptChannel(bridgeName,
+        onMessageReceived: (message) => handleBridgeMessage(message.message));
+  }
+
+  /// For WebViews other than webview_flutter, e.g. flutter_inappwebview. See README.
+  void attachGeneric(
+      {required Future<void> Function(String) evaluateJavascript}) {
+    _runJavaScript = evaluateJavascript;
+  }
+
+  /// Handles a bridge message. With [attachGeneric], call it from your
+  /// JavaScript handler registered under [bridgeName].
+  void handleBridgeMessage(String message) {
+    var data = jsonDecode(message);
+    var fnName = data['fnName'] as String;
+    onErrorCallback() => _returnResultInWebview(-1, -1, null, false);
+    if (allowedMethods.contains(fnName)) {
+      var args = data['args'].cast<dynamic>();
+      nativeChannel.invokeMethod(fnName, args).catchError((e) {
+        log("HyperWebviewFlutter: attach() Error: $e");
         onErrorCallback();
-      }
-    });
+      });
+    } else {
+      onErrorCallback();
+    }
   }
 }
