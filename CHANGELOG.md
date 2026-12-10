@@ -1,3 +1,7 @@
+## 0.0.7
+
+* Added support for `flutter_inappwebview` via `attachGeneric()`. See README.
+
 ## 0.0.6
 
 * Added Swift Package Manager support for iOS. CocoaPods continues to be supported.
