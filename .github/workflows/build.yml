@@ -1,0 +1,53 @@
+# Checks every pull request with the same Flutter version the release uses:
+# analyzes the package, validates it with a publish dry run, and says whether
+# merging the pull request will release a new version.
+name: Build
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+# A new push to the pull request cancels the check of the previous one.
+concurrency:
+  group: build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Analyze and validate
+    runs-on: ubuntu-latest
+    permissions:
+      # Reads the code. The version check reads tags anonymously.
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.50.3"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # main already has info-level lints, so only warnings and errors fail.
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Validate the package (publish dry run)
+        run: flutter pub publish --dry-run
+
+      - name: Check the version
+        run: |
+          version="$(.github/scripts/package-version.sh)"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${version}" > /dev/null; then
+            echo "::notice::${version} is already released. Merging this won't publish anything. To release it, bump the version in pubspec.yaml, ios/hyper_webview_flutter.podspec and CHANGELOG.md."
+          else
+            echo "::notice::Merging this publishes ${version} to pub.dev."
+          fi

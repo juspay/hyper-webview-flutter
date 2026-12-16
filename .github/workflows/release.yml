@@ -1,0 +1,104 @@
+# Tags each new version that reaches main. The tag starts publish.yml, which
+# publishes that version to pub.dev.
+#
+# To release, a pull request bumps the version in pubspec.yaml,
+# ios/hyper_webview_flutter.podspec and the first heading of CHANGELOG.md.
+# After it's merged, this workflow checks that the three agree, validates the
+# package, and pushes the tag vX.Y.Z. A push that leaves the version unchanged
+# (its tag already exists) releases nothing.
+#
+# Nothing is pushed to main, so this works with the main branch rulesets.
+#
+# Needs, once per repository, in the production environment:
+#   - the HYPER_SDK_APP_CLIENT_ID variable and HYPER_SDK_APP_PRIVATE_KEY secret
+#     of the hyper-sdk-app GitHub App, which must be installed here. A tag
+#     pushed with GITHUB_TOKEN wouldn't start publish.yml.
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for a new version
+    runs-on: ubuntu-latest
+    permissions:
+      # Reads the code. Tags are read anonymously.
+      contents: read
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        run: |
+          version="$(.github/scripts/package-version.sh)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${version}" > /dev/null; then
+            echo "v${version} already exists, so there is nothing to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing ${version}."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Flutter
+        if: steps.version.outputs.release == 'true'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.50.3"
+
+      - name: Install dependencies
+        if: steps.version.outputs.release == 'true'
+        run: flutter pub get
+
+      # Fails before the tag exists if pub.dev would reject the package.
+      - name: Validate the package (publish dry run)
+        if: steps.version.outputs.release == 'true'
+        run: flutter pub publish --dry-run
+
+  tag:
+    name: Tag v${{ needs.check.outputs.version }}
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      # The hyper-sdk-app token pushes the tag. GITHUB_TOKEN only reads.
+      contents: read
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HYPER_SDK_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HYPER_SDK_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          # The push below uses the persisted app token. This job runs no
+          # build or package code.
+          persist-credentials: true
+
+      - name: Push the tag
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          git tag "v${VERSION}" "$GITHUB_SHA"
+          git push origin "refs/tags/v${VERSION}"

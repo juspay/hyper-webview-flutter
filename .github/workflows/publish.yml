@@ -1,0 +1,60 @@
+# Publishes the version of each vX.Y.Z tag to pub.dev, using pub.dev's
+# automated publishing (GitHub OIDC), so no pub.dev credentials are stored
+# anywhere. release.yml pushes these tags. A tag pushed by hand works the same.
+#
+# Needs, once, on the package's Admin tab on pub.dev ("Automated publishing"):
+# publishing from GitHub Actions enabled for juspay/hyper-webview-flutter,
+# tag pattern v{{version}}, and the production environment required.
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions: {}
+
+# One publish at a time. A running publish is never cancelled.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to pub.dev
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read # reads the tagged code
+      id-token: write # pub.dev automated publishing authenticates with the GitHub OIDC token
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(.github/scripts/package-version.sh)"
+          if [[ "$TAG" != "v${version}" ]]; then
+            echo "::error::Tag ${TAG} doesn't match version ${version} in pubspec.yaml."
+            exit 1
+          fi
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.50.3"
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # Configures pub to authenticate to pub.dev with the OIDC token. It runs
+      # right before publishing because the token is short-lived.
+      - name: Set up Dart (pub.dev credentials)
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+
+      - name: Publish
+        run: dart pub publish --force
