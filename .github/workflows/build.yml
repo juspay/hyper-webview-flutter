@@ -40,8 +40,14 @@ jobs:
       - name: Analyze
         run: flutter analyze --no-fatal-infos
 
+      # When pub finds checked-in files modified (for example by a Flutter
+      # migration during pub get), it doesn't say which, so list them.
       - name: Validate the package (publish dry run)
-        run: flutter pub publish --dry-run
+        run: |
+          flutter pub publish --dry-run || {
+            git status --short
+            exit 1
+          }
 
       - name: Check the version
         run: |
